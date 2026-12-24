@@ -18,7 +18,7 @@ import (
 // caller identity is forwarded unchanged while the target may differ.
 // Inputs: none (test). Output: none; fails on assertion mismatch.
 func TestGetUserProfileMapsAndForwards(t *testing.T) {
-	users := &FakeUserReader{user: &userv1.User{
+	users := &FakeUserReader{User: &userv1.User{
 		InternalId: TargetID,
 		Name:       "Ada",
 		AvatarUrl:  "https://example.invalid/a.png",
@@ -34,7 +34,7 @@ func TestGetUserProfileMapsAndForwards(t *testing.T) {
 	assert.Equal(t, "Ada", profile.GetName())
 	assert.Equal(t, "https://example.invalid/a.png", profile.GetAvatarUrl())
 	assert.Equal(t, CallerID, users.GotCallerID, "caller x-user-id forwarded unchanged")
-	assert.Equal(t, TargetID, users.gotTarget)
+	assert.Equal(t, TargetID, users.GotTarget)
 	assert.Equal(t, 1, users.Calls)
 }
 
@@ -42,7 +42,7 @@ func TestGetUserProfileMapsAndForwards(t *testing.T) {
 // codes are not collapsed (the UI onboarding gate depends on NotFound).
 // Inputs: none (test). Output: none; fails on assertion mismatch.
 func TestGetUserProfileDownstreamErrorPassthrough(t *testing.T) {
-	users := &FakeUserReader{err: status.Error(codes.NotFound, "no profile")}
+	users := &FakeUserReader{Err: status.Error(codes.NotFound, "no profile")}
 	svc := New(users, &FakeMembershipReader{}, &FakeEntityReader{}, &FakeRecordReader{}, &FakeIdentityReader{}, TestLogger(), time.Second)
 
 	_, err := RunThroughAuth(IncomingCtx(CallerID), MethodGet, func(ctx context.Context, _ any) (any, error) {
@@ -88,7 +88,7 @@ func TestMissingCallerRejected(t *testing.T) {
 func TestEveryDownstreamCodePassesThroughGetUserProfile(t *testing.T) {
 	for _, code := range PassthroughCodes {
 		t.Run(code.String(), func(t *testing.T) {
-			users := &FakeUserReader{err: status.Error(code, "downstream")}
+			users := &FakeUserReader{Err: status.Error(code, "downstream")}
 			svc := New(users, &FakeMembershipReader{}, &FakeEntityReader{}, &FakeRecordReader{}, &FakeIdentityReader{}, TestLogger(), time.Second)
 
 			_, err := RunThroughAuth(IncomingCtx(CallerID), MethodGet, func(ctx context.Context, _ any) (any, error) {
@@ -149,7 +149,7 @@ func TestGetUserProfileNilResponseInternal(t *testing.T) {
 // DOWNSTREAM_TIMEOUT surfaces DeadlineExceeded.
 // Inputs: none (test). Output: none; fails on assertion mismatch.
 func TestGetUserProfileDownstreamTimeout(t *testing.T) {
-	users := &FakeUserReader{block: true}
+	users := &FakeUserReader{Block: true}
 	svc := New(users, &FakeMembershipReader{}, &FakeEntityReader{}, &FakeRecordReader{}, &FakeIdentityReader{}, TestLogger(), 20*time.Millisecond)
 
 	_, err := RunThroughAuth(IncomingCtx(CallerID), MethodGet, func(ctx context.Context, _ any) (any, error) {
