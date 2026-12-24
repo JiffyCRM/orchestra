@@ -1,0 +1,374 @@
+syntax = "proto3";
+
+package membership.v1;
+
+option go_package = "github.com/JiffyCRM/orchestra/api/membership/v1;membershipv1";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// MembershipService owns organizations, members, roles, role hierarchy,
+// effective permissions, and invitations for JiffyCRM.
+//
+// All tenant data is scoped by organization_id. The current user is supplied
+// through the "x-user-id" gRPC metadata key (internal UUID from identity-link).
+service MembershipService {
+  // Organizations
+  rpc CreateOrganization (CreateOrganizationRequest) returns (Organization);
+  rpc GetOrganization (GetOrganizationRequest) returns (Organization);
+  rpc UpdateOrganization (UpdateOrganizationRequest) returns (Organization);
+  rpc ListMyOrganizations (ListMyOrganizationsRequest) returns (ListOrganizationsResponse);
+
+  // Membership
+  rpc ListMembers (ListMembersRequest) returns (ListMembersResponse);
+  rpc GetMember (GetMemberRequest) returns (Member);
+  rpc RemoveMember (RemoveMemberRequest) returns (google.protobuf.Empty);
+  rpc UpdateMemberStatus (UpdateMemberStatusRequest) returns (Member);
+
+  // Roles
+  rpc CreateRole (CreateRoleRequest) returns (Role);
+  rpc UpdateRole (UpdateRoleRequest) returns (Role);
+  rpc DeleteRole (DeleteRoleRequest) returns (google.protobuf.Empty);
+  rpc ListRoles (ListRolesRequest) returns (ListRolesResponse);
+  rpc ReorderRoles (ReorderRolesRequest) returns (ListRolesResponse);
+
+  // Role assignment
+  rpc AssignRoles (AssignRolesRequest) returns (Member);
+  rpc RemoveRoles (RemoveRolesRequest) returns (Member);
+
+  // Permission catalogue and authorization hot path
+  rpc ListPermissions (ListPermissionsRequest) returns (ListPermissionsResponse);
+  rpc GetEffectivePermissions (GetEffectivePermissionsRequest) returns (EffectivePermissions);
+  rpc CheckPermission (CheckPermissionRequest) returns (CheckPermissionResponse);
+  rpc CheckPermissions (CheckPermissionsRequest) returns (CheckPermissionsResponse);
+
+  // Invitations
+  rpc CreateInvitation (CreateInvitationRequest) returns (CreateInvitationResponse);
+  rpc AcceptInvitation (AcceptInvitationRequest) returns (Member);
+  rpc ListInvitations (ListInvitationsRequest) returns (ListInvitationsResponse);
+  rpc RevokeInvitation (RevokeInvitationRequest) returns (google.protobuf.Empty);
+
+  // BYOK LLM provider keys (client-side encrypted; backend never sees plaintext)
+  rpc RegisterLLMProviderKey (RegisterLLMProviderKeyRequest) returns (LLMKey);
+  rpc ListLLMProviderKeys (ListLLMProviderKeysRequest) returns (ListLLMProviderKeysResponse);
+  rpc DeleteLLMProviderKey (DeleteLLMProviderKeyRequest) returns (google.protobuf.Empty);
+  rpc GetMemberLLMKeyWrapper (GetMemberLLMKeyWrapperRequest) returns (LLMKeyMemberWrapper);
+  rpc CreateMemberLLMKeyWrapper (CreateMemberLLMKeyWrapperRequest) returns (LLMKeyMemberWrapper);
+}
+
+// ---------------------------------------------------------------------------
+// Organizations
+// ---------------------------------------------------------------------------
+
+message Organization {
+  string organization_id = 1;
+  string name = 2;
+  string slug = 3;
+  string status = 4; // active, suspended
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message CreateOrganizationRequest {
+  string name = 1;
+  string slug = 2; // optional; normalized to lowercase
+  bool is_agentic = 3; // set true by the agent service; UI leaves false
+}
+
+message GetOrganizationRequest {
+  string organization_id = 1;
+}
+
+message UpdateOrganizationRequest {
+  string organization_id = 1;
+  optional string name = 2;
+  optional string slug = 3; // present and empty clears the slug
+  optional string status = 4; // active, suspended
+}
+
+message ListMyOrganizationsRequest {}
+
+message ListOrganizationsResponse {
+  repeated Organization organizations = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Members and roles
+// ---------------------------------------------------------------------------
+
+message Role {
+  string role_id = 1;
+  string organization_id = 2;
+  string name = 3;
+  int32 position = 4; // higher = higher in the hierarchy
+  bool is_everyone = 5;
+  bool is_default = 6;
+  string color = 7; // "#rrggbb" or empty
+  bool hoist = 8;
+  bool mentionable = 9;
+  repeated string permissions = 10; // permission codes; "*" only for Owner
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+}
+
+message Member {
+  string organization_id = 1;
+  string internal_id = 2;
+  string status = 3; // invited, active, suspended
+  google.protobuf.Timestamp joined_at = 4;
+  repeated Role roles = 5;
+  int32 highest_position = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+}
+
+message ListMembersRequest {
+  string organization_id = 1;
+  string status_filter = 2; // optional: invited, active, suspended
+}
+
+message ListMembersResponse {
+  repeated Member members = 1;
+}
+
+message GetMemberRequest {
+  string organization_id = 1;
+  string internal_id = 2;
+}
+
+message RemoveMemberRequest {
+  string organization_id = 1;
+  string internal_id = 2;
+  bool is_agentic = 3;
+}
+
+message UpdateMemberStatusRequest {
+  string organization_id = 1;
+  string internal_id = 2;
+  string status = 3; // active, suspended
+}
+
+message CreateRoleRequest {
+  string organization_id = 1;
+  string name = 2;
+  optional int32 position = 3; // defaults to the lowest free position above @everyone
+  optional string color = 4;
+  optional bool hoist = 5;
+  optional bool mentionable = 6;
+  repeated string permissions = 7;
+  bool is_agentic = 8;
+}
+
+message UpdateRoleRequest {
+  string organization_id = 1;
+  string role_id = 2;
+  optional string name = 3;
+  optional string color = 4; // present and empty clears the color
+  optional bool hoist = 5;
+  optional bool mentionable = 6;
+  repeated string permissions = 7;
+  bool replace_permissions = 8; // when true, permissions replaces the role's set
+  bool is_agentic = 9;
+}
+
+message DeleteRoleRequest {
+  string organization_id = 1;
+  string role_id = 2;
+  bool is_agentic = 3;
+}
+
+message ListRolesRequest {
+  string organization_id = 1;
+}
+
+message ListRolesResponse {
+  repeated Role roles = 1;
+}
+
+message ReorderRolesRequest {
+  string organization_id = 1;
+  // Desired top-to-bottom order: the first ID is assigned the lowest position
+  // number (highest rank, just below Owner). Must contain every role below the
+  // caller's highest role, excluding @everyone.
+  repeated string role_ids = 2;
+  bool is_agentic = 3;
+}
+
+message AssignRolesRequest {
+  string organization_id = 1;
+  string internal_id = 2;
+  repeated string role_ids = 3;
+  bool is_agentic = 4;
+}
+
+message RemoveRolesRequest {
+  string organization_id = 1;
+  string internal_id = 2;
+  repeated string role_ids = 3;
+  bool is_agentic = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Permissions
+// ---------------------------------------------------------------------------
+
+message Permission {
+  string permission_id = 1;
+  string code = 2;
+  string description = 3;
+}
+
+message ListPermissionsRequest {
+  string organization_id = 1;
+}
+
+message ListPermissionsResponse {
+  repeated Permission permissions = 1;
+}
+
+message EffectivePermissions {
+  string organization_id = 1;
+  string internal_id = 2;
+  repeated string permissions = 3;
+}
+
+message GetEffectivePermissionsRequest {
+  string organization_id = 1;
+  optional string internal_id = 2; // defaults to the caller
+}
+
+message CheckPermissionRequest {
+  string organization_id = 1;
+  string permission = 2;
+  optional string internal_id = 3; // defaults to the caller
+}
+
+message CheckPermissionResponse {
+  bool allowed = 1;
+  string permission = 2;
+}
+
+message CheckPermissionsRequest {
+  string organization_id = 1;
+  repeated string permissions = 2;
+  optional string internal_id = 3; // defaults to the caller
+}
+
+message CheckPermissionsResponse {
+  bool allowed = 1; // true only when every requested permission is held
+  repeated string missing_permissions = 2;
+  map<string, bool> results = 3;
+}
+
+// ---------------------------------------------------------------------------
+// Invitations
+// ---------------------------------------------------------------------------
+
+message Invitation {
+  string invitation_id = 1;
+  string organization_id = 2;
+  string invited_internal_id = 3; // empty when the email has no account yet
+  repeated Role roles = 4;
+  string status = 5; // pending, accepted, revoked, expired
+  string invited_by = 6;
+  google.protobuf.Timestamp expires_at = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp accepted_at = 9;
+}
+
+message CreateInvitationRequest {
+  string organization_id = 1;
+  string email = 2; // transient; only an HMAC digest is stored
+  repeated string role_ids = 3;
+  int32 expires_in_hours = 4; // 0 = 168 (7 days); max 720
+}
+
+message CreateInvitationResponse {
+  Invitation invitation = 1;
+  string token = 2; // plaintext token, returned exactly once
+}
+
+message AcceptInvitationRequest {
+  string token = 1;
+  string email = 2; // required unless the invitation already resolved an internal_id
+}
+
+message ListInvitationsRequest {
+  string organization_id = 1;
+  string status_filter = 2; // optional: pending, accepted, revoked, expired
+}
+
+message ListInvitationsResponse {
+  repeated Invitation invitations = 1;
+}
+
+message RevokeInvitationRequest {
+  string organization_id = 1;
+  string invitation_id = 2;
+}
+
+// ---------------------------------------------------------------------------
+// BYOK LLM provider keys
+// ---------------------------------------------------------------------------
+
+// LLMKey exposes only non-secret metadata. The encrypted provider key,
+// org-wrapped DEK, and key hash never leave the database through gRPC.
+message LLMKey {
+  string key_id = 1;
+  string organization_id = 2;
+  string created_by = 3;
+  string name = 4;
+  string provider = 5;
+  string model = 6;
+  bool active = 7;
+  google.protobuf.Timestamp last_used_at = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+message RegisterLLMProviderKeyRequest {
+  string organization_id = 1;
+  string name = 2;
+  string provider = 3;
+  optional string model = 4;
+  bytes encrypted_key = 5;   // client-side encrypted provider API key
+  bytes org_wrapped_dek = 6; // DEK wrapped for the organization
+  string key_hash = 7;       // client-computed fingerprint of the plaintext key
+}
+
+message ListLLMProviderKeysRequest {
+  string organization_id = 1;
+  bool include_inactive = 2;
+}
+
+message ListLLMProviderKeysResponse {
+  repeated LLMKey keys = 1;
+}
+
+message DeleteLLMProviderKeyRequest {
+  string organization_id = 1;
+  string key_id = 2;
+}
+
+// LLMKeyMemberWrapper carries only the authenticated caller's own wrapped DEK
+// and KEK derivation parameters. No other member may read or create it.
+message LLMKeyMemberWrapper {
+  string key_id = 1;
+  string member_id = 2;
+  bytes wrapped_dek = 3;
+  bytes kek_derivation = 4; // JSON bytes
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp last_used_at = 6;
+}
+
+message GetMemberLLMKeyWrapperRequest {
+  string organization_id = 1;
+  string key_id = 2;
+}
+
+message CreateMemberLLMKeyWrapperRequest {
+  string organization_id = 1;
+  string key_id = 2;
+  bytes wrapped_dek = 3;
+  bytes kek_derivation = 4; // JSON bytes
+}

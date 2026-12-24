@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package user.v1;
+
+option go_package = "github.com/JiffyCRM/orchestra/api/user/v1;userv1";
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/empty.proto";
+
+// UserService owns user profiles (internal_id + name + avatar URL).
+//
+// The only permanent user identifier is the opaque internal_id (UUID)
+// produced by identity-link. This service never stores or returns plaintext
+// email or other PII beyond the profile fields.
+//
+// The current user is supplied through the "x-user-id" gRPC metadata key.
+service UserService {
+  // Create or update your own profile. internal_id must match the caller.
+  rpc UpsertUser(UpsertUserRequest) returns (User);
+
+  // Lookup a user by internal_id. Any authenticated caller may read profiles.
+  rpc GetUser(GetUserRequest) returns (User);
+
+  // Soft-delete your own profile. internal_id must match the caller.
+  rpc DeleteUser(DeleteUserRequest) returns (google.protobuf.Empty);
+}
+
+message User {
+  string internal_id = 1;
+  string name = 2;
+  google.protobuf.Timestamp created_at = 3;
+  google.protobuf.Timestamp updated_at = 4;
+  string avatar_url = 5;
+}
+
+message UpsertUserRequest {
+  string internal_id = 1;
+  string name = 2;
+  string avatar_url = 3;
+}
+
+message GetUserRequest {
+  string internal_id = 1;
+}
+
+message DeleteUserRequest {
+  string internal_id = 1;
+}

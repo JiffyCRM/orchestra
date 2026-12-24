@@ -1,0 +1,223 @@
+syntax = "proto3";
+
+package entity.v1;
+
+option go_package = "github.com/JiffyCRM/orchestra/api/entity/v1;entityv1";
+
+import "google/protobuf/timestamp.proto";
+
+// Enums
+
+enum FieldType {
+  FIELD_TYPE_UNSPECIFIED = 0;
+  FIELD_TYPE_TEXT = 1;
+  FIELD_TYPE_NUMBER = 2;
+  FIELD_TYPE_ENUM = 3;
+  FIELD_TYPE_BOOLEAN = 4;
+  FIELD_TYPE_DATE = 5;
+  FIELD_TYPE_DATETIME = 6;
+  FIELD_TYPE_REFERENCE = 7;   // points to another entity
+  FIELD_TYPE_EMAIL = 8;
+  FIELD_TYPE_PHONE = 9;
+  FIELD_TYPE_URL = 10;
+}
+
+// Messages
+
+message EntityDefinition {
+  string id = 1;
+  string organization_id = 2;
+  string name = 3;              // slug, unique per org
+  string display_name = 4;
+  string description = 5;       // MCP description (locked when is_default)
+  bool is_default = 6;
+  string created_by = 7;        // internal_id
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message FieldDefinition {
+  string id = 1;
+  string entity_id = 2;
+  string organization_id = 3;
+  string name = 4;              // slug, unique per entity
+  string display_name = 5;
+  string description = 6;       // MCP description (locked when is_default)
+  FieldType field_type = 7;
+  bool is_required = 8;
+  bool is_unique = 9;
+  bool is_sensitive = 10;       // default sensitivity
+  bool is_default = 11;
+  repeated string enum_options = 12;  // only for FIELD_TYPE_ENUM
+  string reference_entity_id = 13;    // only for FIELD_TYPE_REFERENCE
+  int32 sort_order = 14;
+  string created_by = 15;
+  google.protobuf.Timestamp created_at = 16;
+  google.protobuf.Timestamp updated_at = 17;
+}
+
+// Entity RPCs
+
+message CreateEntityRequest {
+  string organization_id = 1;
+  string name = 2;
+  string display_name = 3;
+  string description = 4;
+  bool is_agentic = 5; // set true by the agent service; UI leaves false
+}
+
+message CreateEntityResponse {
+  EntityDefinition entity = 1;
+}
+
+message GetEntityRequest {
+  string organization_id = 1;
+  string id = 2;
+}
+
+message GetEntityResponse {
+  EntityDefinition entity = 1;
+}
+
+message UpdateEntityRequest {
+  string organization_id = 1;
+  string id = 2;
+  optional string display_name = 3;
+  optional string description = 4;  // rejected if is_default == true
+  bool is_agentic = 5;
+}
+
+message UpdateEntityResponse {
+  EntityDefinition entity = 1;
+}
+
+message DeleteEntityRequest {
+  string organization_id = 1;
+  string id = 2;
+  bool is_agentic = 3;
+}
+
+message DeleteEntityResponse {}
+
+message ListEntitiesRequest {
+  string organization_id = 1;
+}
+
+message ListEntitiesResponse {
+  repeated EntityDefinition entities = 1;
+}
+
+message EntityWithFields {
+  EntityDefinition entity = 1;
+  repeated FieldDefinition fields = 2;
+}
+
+message GetOrganizationEntitiesJsonRequest {
+  string organization_id = 1;
+}
+
+message GetOrganizationEntitiesJsonResponse {
+  repeated EntityWithFields entities = 1;
+  // protojson encoding of this response's entities (the json field itself
+  // is empty during encoding and omitted), for consumers that want the
+  // whole organization schema as a single JSON document.
+  string json = 2;
+}
+
+// Field RPCs
+
+message CreateFieldRequest {
+  string organization_id = 1;
+  string entity_id = 2;
+  string name = 3;
+  string display_name = 4;
+  string description = 5;
+  FieldType field_type = 6;
+  bool is_required = 7;
+  bool is_unique = 8;
+  bool is_sensitive = 9;
+  repeated string enum_options = 10;
+  string reference_entity_id = 11;
+  int32 sort_order = 12;
+  bool is_agentic = 13;
+}
+
+message CreateFieldResponse {
+  FieldDefinition field = 1;
+}
+
+message GetFieldRequest {
+  string organization_id = 1;
+  string id = 2;
+}
+
+message GetFieldResponse {
+  FieldDefinition field = 1;
+}
+
+message UpdateFieldRequest {
+  string organization_id = 1;
+  string id = 2;
+  optional string display_name = 3;
+  optional string description = 4;  // rejected if is_default == true
+  optional bool is_required = 5;
+  optional bool is_unique = 6;
+  optional bool is_sensitive = 7;
+  repeated string enum_options = 8;
+  optional int32 sort_order = 9;
+  bool is_agentic = 10;
+}
+
+message UpdateFieldResponse {
+  FieldDefinition field = 1;
+}
+
+message DeleteFieldRequest {
+  string organization_id = 1;
+  string id = 2;
+  bool is_agentic = 3;
+}
+
+message DeleteFieldResponse {}
+
+message ListFieldsRequest {
+  string organization_id = 1;
+  string entity_id = 2;
+}
+
+message ListFieldsResponse {
+  repeated FieldDefinition fields = 1;
+}
+
+// Bootstrap
+
+message SeedDefaultEntitiesRequest {
+  string organization_id = 1;
+  string created_by = 2;  // internal_id of the org creator
+}
+
+message SeedDefaultEntitiesResponse {
+  repeated EntityDefinition entities = 1;
+}
+
+// Service
+
+service EntityService {
+  // Entities
+  rpc CreateEntity(CreateEntityRequest) returns (CreateEntityResponse);
+  rpc GetEntity(GetEntityRequest) returns (GetEntityResponse);
+  rpc UpdateEntity(UpdateEntityRequest) returns (UpdateEntityResponse);
+  rpc DeleteEntity(DeleteEntityRequest) returns (DeleteEntityResponse);
+  rpc ListEntities(ListEntitiesRequest) returns (ListEntitiesResponse);
+  rpc GetOrganizationEntitiesJson(GetOrganizationEntitiesJsonRequest) returns (GetOrganizationEntitiesJsonResponse);
+
+  // Fields
+  rpc CreateField(CreateFieldRequest) returns (CreateFieldResponse);
+  rpc GetField(GetFieldRequest) returns (GetFieldResponse);
+  rpc UpdateField(UpdateFieldRequest) returns (UpdateFieldResponse);
+  rpc DeleteField(DeleteFieldRequest) returns (DeleteFieldResponse);
+  rpc ListFields(ListFieldsRequest) returns (ListFieldsResponse);
+
+  // Bootstrap (called when an organization is created)
+  rpc SeedDefaultEntities(SeedDefaultEntitiesRequest) returns (SeedDefaultEntitiesResponse);
+}

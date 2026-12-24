@@ -1,0 +1,197 @@
+syntax = "proto3";
+
+package record.v1;
+
+option go_package = "github.com/JiffyCRM/orchestra/api/record/v1;recordv1";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "mcp/v1/mcp.proto";
+
+// ---------------------------------------------------------------------------
+// Record (DML)
+// ---------------------------------------------------------------------------
+
+message Record {
+  string id = 1;
+  string organization_id = 2;
+  string entity_definition_id = 3;
+  google.protobuf.Struct data = 4;       // all field values keyed by field name/slug
+  string owner_id = 5;                    // internal_id
+  string creator_id = 6;                  // internal_id (immutable)
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+}
+
+// ---------------------------------------------------------------------------
+// Filters and sorting
+// ---------------------------------------------------------------------------
+
+message Filter {
+  string field = 1;       // field name/slug or system column (id, created_at, ...)
+  string op = 2;          // eq, neq, gt, gte, lt, lte, ilike, like, in, is_null, is_not_null
+  google.protobuf.Value value = 3;   // typed comparison value (omitted for is_null / is_not_null)
+}
+
+message Sort {
+  string field = 1;       // field name/slug or system column
+  string direction = 2;   // "asc" or "desc"
+}
+
+// ---------------------------------------------------------------------------
+// Create
+// ---------------------------------------------------------------------------
+
+message CreateRecordRequest {
+  string organization_id = 1;
+  string entity_definition_id = 2;   // canonical entity key (UUID)
+  string entity_name = 3;            // optional convenience: slug, resolved server-side
+  google.protobuf.Struct data = 4;
+  optional string owner_id = 5;      // defaults to creator if unset
+  optional bool strip_sensitive = 6; // agent gateway sets true; human UI leaves false/unset
+  bool is_agentic = 7;               // set true by the agent service; UI leaves false
+}
+
+message CreateRecordResponse {
+  Record record = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Get
+// ---------------------------------------------------------------------------
+
+message GetRecordRequest {
+  string organization_id = 1;
+  string record_id = 2;
+  optional bool strip_sensitive = 3;
+}
+
+message GetRecordResponse {
+  Record record = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Update
+// ---------------------------------------------------------------------------
+
+message UpdateRecordRequest {
+  string organization_id = 1;
+  string record_id = 2;
+  google.protobuf.Struct data = 3;
+  optional string owner_id = 4;
+  optional bool strip_sensitive = 5;
+  bool is_agentic = 6;
+}
+
+message UpdateRecordResponse {
+  Record record = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Delete
+// ---------------------------------------------------------------------------
+
+message DeleteRecordRequest {
+  string organization_id = 1;
+  string record_id = 2;
+  bool is_agentic = 3;
+}
+
+// ---------------------------------------------------------------------------
+// List (filters + sort + pagination in one request)
+// ---------------------------------------------------------------------------
+
+message ListRecordsRequest {
+  string organization_id = 1;
+  string entity_definition_id = 2;   // canonical entity key (UUID)
+  string entity_name = 3;            // optional convenience: slug, resolved server-side
+  repeated Filter filters = 4;       // AND, evaluated in the order sent
+  repeated Sort sort = 5;            // multi-field sort supported
+  int32 limit = 6;                   // mandatory pagination
+  int32 offset = 7;                  // mandatory pagination
+  optional bool strip_sensitive = 8;
+}
+
+message ListRecordsResponse {
+  repeated Record records = 1;
+  int32 total_count = 2;             // for frontend pagination controls
+}
+
+// ---------------------------------------------------------------------------
+// Frontend metadata RPCs
+// ---------------------------------------------------------------------------
+
+message FilterableField {
+  string name = 1;                   // field slug or system column
+  string display_name = 2;           // human-readable label
+  string field_type = 3;             // text, number, enum, boolean, date, datetime, ...
+  repeated string operators = 4;     // allowed operators for this field type
+  repeated string enum_options = 5;  // only meaningful for enum fields
+  bool is_sensitive = 6;             // stripped when strip_sensitive = true
+}
+
+message ListFilterableFieldsRequest {
+  string organization_id = 1;
+  string entity_definition_id = 2;   // canonical entity key (UUID)
+  string entity_name = 3;            // optional convenience: slug, resolved server-side
+}
+
+message ListFilterableFieldsResponse {
+  repeated FilterableField fields = 1;
+}
+
+message SortableField {
+  string name = 1;
+  string display_name = 2;
+  string field_type = 3;
+}
+
+message ListSortableFieldsRequest {
+  string organization_id = 1;
+  string entity_definition_id = 2;   // canonical entity key (UUID)
+  string entity_name = 3;            // optional convenience: slug, resolved server-side
+}
+
+message ListSortableFieldsResponse {
+  repeated SortableField fields = 1;
+}
+
+// ---------------------------------------------------------------------------
+// MCP tool discovery
+// ---------------------------------------------------------------------------
+
+// MCPDescribeRequest mirrors mcp.v1.MCPDescribeRequest but is declared here
+// for clarity; the implementation delegates to the mcp.v1 contract.
+message MCPDescribeRequest {
+  string organization_id = 1;
+  string user_id = 2;
+}
+
+message MCPDescribeResponse {
+  repeated mcp.v1.ToolDefinition tools = 1;
+  string server_version = 2;
+  int64 generated_at = 3;
+}
+
+// ---------------------------------------------------------------------------
+// Service
+// ---------------------------------------------------------------------------
+
+service RecordService {
+  // Core CRUD
+  rpc CreateRecord(CreateRecordRequest) returns (CreateRecordResponse);
+  rpc GetRecord(GetRecordRequest) returns (GetRecordResponse);
+  rpc UpdateRecord(UpdateRecordRequest) returns (UpdateRecordResponse);
+  rpc DeleteRecord(DeleteRecordRequest) returns (google.protobuf.Empty);
+
+  // List with ordered filters + sort + pagination (all in one request)
+  rpc ListRecords(ListRecordsRequest) returns (ListRecordsResponse);
+
+  // Frontend metadata for dynamic filter/sort UIs
+  rpc ListFilterableFields(ListFilterableFieldsRequest) returns (ListFilterableFieldsResponse);
+  rpc ListSortableFields(ListSortableFieldsRequest) returns (ListSortableFieldsResponse);
+
+  // MCP tool discovery for AI agents
+  rpc MCPDescribe(MCPDescribeRequest) returns (MCPDescribeResponse);
+}
